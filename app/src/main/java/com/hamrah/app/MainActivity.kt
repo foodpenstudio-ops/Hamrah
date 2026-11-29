@@ -1,6 +1,7 @@
 package com.hamrah.app
 
 import android.Manifest
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -27,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,6 +43,26 @@ import com.hamrah.app.viewmodel.HamrahViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+object DeviceNamePreference {
+    private const val FILE = "hamrah_settings"
+    private const val KEY = "device_name"
+
+    fun load(context: Context): String {
+        val saved: String? = context
+            .getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getString(KEY, null)
+        if (!saved.isNullOrBlank()) return saved
+        return Build.MODEL ?: "My phone"
+    }
+
+    fun save(context: Context, name: String) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY, name)
+            .apply()
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,6 +117,8 @@ fun NearbyScreen(
     onThemeChange: (Int) -> Unit,
     vm: HamrahViewModel = viewModel()
 ) {
+    val context = LocalContext.current
+
     val discovered: List<DiscoveredDevice> by vm.discovered.collectAsStateWithLifecycle()
     val pending: List<PendingRequest> by vm.pending.collectAsStateWithLifecycle()
     val connected: List<ConnectedDevice> by vm.connected.collectAsStateWithLifecycle()
@@ -106,7 +130,7 @@ fun NearbyScreen(
     val status: String by vm.status.collectAsStateWithLifecycle()
     val running: Boolean by vm.running.collectAsStateWithLifecycle()
 
-    var deviceName by rememberSaveable { mutableStateOf(Build.MODEL ?: "My phone") }
+    var deviceName by rememberSaveable { mutableStateOf(DeviceNamePreference.load(context)) }
     var permissionMessage by rememberSaveable { mutableStateOf("") }
     var chatWith by rememberSaveable { mutableStateOf<String?>(null) }
     var showSos by rememberSaveable { mutableStateOf(false) }
@@ -243,7 +267,10 @@ fun NearbyScreen(
             } else {
                 HomeScreen(
                     deviceName = deviceName,
-                    onDeviceNameChange = { value: String -> deviceName = value },
+                    onDeviceNameChange = { value: String ->
+                        deviceName = value
+                        DeviceNamePreference.save(context, value)
+                    },
                     running = running,
                     status = status,
                     permissionMessage = permissionMessage,
