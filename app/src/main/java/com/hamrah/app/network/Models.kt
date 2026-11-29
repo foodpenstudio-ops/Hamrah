@@ -6,10 +6,15 @@ data class PendingRequest(
     val endpointId: String,
     val name: String,
     val code: String,
-    val incoming: Boolean
+    val incoming: Boolean,
+    val peerKey: String = ""
 )
 
-data class ConnectedDevice(val endpointId: String, val name: String)
+data class ConnectedDevice(
+    val endpointId: String,
+    val name: String,
+    val peerKey: String = ""
+)
 
 enum class MessageStatus { PENDING, DELIVERED, FAILED, RECEIVED }
 
@@ -22,6 +27,15 @@ data class ChatMessage(
     val mine: Boolean,
     val status: MessageStatus,
     val peerName: String = ""
+)
+
+data class ChatSummary(
+    val peerKey: String,
+    val title: String,
+    val lastText: String,
+    val lastTime: Long,
+    val connected: Boolean,
+    val unread: Int
 )
 
 data class EmergencyAlert(
