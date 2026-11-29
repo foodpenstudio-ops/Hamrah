@@ -11,16 +11,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 object ThemePreference {
@@ -59,50 +63,102 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
-            .padding(16.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = onBack) { Text("Back") }
-            Spacer(modifier = Modifier.width(12.dp))
-            Text("Settings", style = MaterialTheme.typography.headlineSmall)
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-            Text("Appearance", style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(8.dp))
+        Surface(
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                options.forEach { option: Pair<Int, String> ->
-                    if (themeMode == option.first) {
-                        Button(
-                            onClick = { onThemeChange(option.first) },
-                            modifier = Modifier.weight(1f)
-                        ) { Text(option.second) }
-                    } else {
-                        OutlinedButton(
-                            onClick = { onThemeChange(option.first) },
-                            modifier = Modifier.weight(1f)
-                        ) { Text(option.second) }
+                TextButton(onClick = onBack) {
+                    Text("Back", color = MaterialTheme.colorScheme.onPrimary)
+                }
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                ),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Appearance",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "System follows your phone's light or dark mode.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        options.forEach { option: Pair<Int, String> ->
+                            if (themeMode == option.first) {
+                                Button(
+                                    onClick = { onThemeChange(option.first) },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(option.second) }
+                            } else {
+                                FilledTonalButton(
+                                    onClick = { onThemeChange(option.first) },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(option.second) }
+                            }
+                        }
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(24.dp))
 
-            Text("Staying connected", style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "If Hamrah disconnects when you leave the app, do not swipe it " +
-                    "away. Press Home instead. Some phones also let you lock the app in " +
-                    "the recent apps screen, or allow background activity in the phone's " +
-                    "battery settings. The menu names differ from phone to phone.",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Spacer(modifier = Modifier.height(24.dp))
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                ),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Staying connected",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "If Hamrah disconnects when you leave the app, do not " +
+                            "swipe it away. Press Home instead. Some phones also let " +
+                            "you lock the app in the recent apps screen, or allow " +
+                            "background activity in the phone's battery settings. " +
+                            "The menu names differ from phone to phone.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
 
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = onAbout,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("About Hamrah") }
