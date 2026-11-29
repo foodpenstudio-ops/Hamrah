@@ -37,6 +37,8 @@ class NearbyConnectionManager(context: Context) {
         const val MAX_SOS_LENGTH = 200
         const val MAX_PAYLOAD_BYTES = 8192
         const val SOS_COOLDOWN_MS = 10_000L
+        const val NAME_SEPARATOR = '|'
+        private const val PEER_PREFIX = "peer_name_"
     }
 
     private val client: ConnectionsClient =
@@ -45,12 +47,19 @@ class NearbyConnectionManager(context: Context) {
     private val dao: MessageDao = MessageDatabase.get(context).messageDao()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val prefs = context.applicationContext
+        .getSharedPreferences("hamrah_identity", Context.MODE_PRIVATE)
+
+    private val myId: String = loadOrCreateId()
+
     private val strategy = Strategy.P2P_CLUSTER
 
     private var localName: String = "Hamrah user"
     private var lastSosTime: Long = 0L
 
     private val outgoing = mutableMapOf<Long, String>()
+    private val connectingNames = mutableMapOf<String, String>()
+    private val connectingKeys = mutableMapOf<String, String>()
 
     private val _discovered = MutableStateFlow<List<DiscoveredDevice>>(emptyList())
     val discovered: StateFlow<List<DiscoveredDevice>> = _discovered.asStateFlow()
@@ -70,6 +79,9 @@ class NearbyConnectionManager(context: Context) {
     private val _locations = MutableStateFlow<List<SharedLocation>>(emptyList())
     val locations: StateFlow<List<SharedLocation>> = _locations.asStateFlow()
 
+    private val _peerNames = MutableStateFlow<Map<String, String>>(loadPeerNames())
+    val peerNames: StateFlow<Map<String, String>> = _peerNames.asStateFlow()
+
     private val _status = MutableStateFlow("Not started")
     val status: StateFlow<String> = _status.asStateFlow()
 
@@ -78,6 +90,43 @@ class NearbyConnectionManager(context: Context) {
 
     init {
         loadHistory()
+    }
+
+    private fun loadOrCreateId(): String {
+        val saved: String? = prefs.getString("my_id", null)
+        if (!saved.isNullOrBlank()) return saved
+        val created = UUID.randomUUID().toString().replace("-", "")
+        prefs.edit().putString("my_id", created).apply()
+        return created
+    }
+
+    private fun loadPeerNames(): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        for ((key, value) in prefs.all) {
+            if (key.startsWith(PEER_PREFIX) && value is String) {
+                result[key.removePrefix(PEER_PREFIX)] = value
+            }
+        }
+        return result
+    }
+
+    private fun savePeerName(key: String, name: String) {
+        if (key.isEmpty()) return
+        prefs.edit().putString(PEER_PREFIX + key, name).apply()
+        _peerNames.update { current -> current + (key to name) }
+    }
+
+    private fun advertisedName(): String {
+        val cleanName = localName.replace(NAME_SEPARATOR, ' ')
+        return cleanName + NAME_SEPARATOR + myId
+    }
+
+    private fun decodeName(raw: String): Pair<String, String> {
+        val index = raw.lastIndexOf(NAME_SEPARATOR)
+        if (index > 0 && raw.length - index - 1 in 16..64) {
+            return Pair(raw.substring(0, index), raw.substring(index + 1))
+        }
+        return Pair(raw, raw)
     }
 
     private fun loadHistory() {
@@ -154,6 +203,11 @@ class NearbyConnectionManager(context: Context) {
             ?: "Unknown"
     }
 
+    private fun peerKeyFor(endpointId: String): String {
+        return _connected.value.firstOrNull { d -> d.endpointId == endpointId }?.peerKey
+            ?: ""
+    }
+
     private fun updateAlert(alertId: String, change: (EmergencyAlert) -> EmergencyAlert) {
         _alerts.update { list ->
             list.map { a -> if (a.id == alertId) change(a) else a }
@@ -168,6 +222,7 @@ class NearbyConnectionManager(context: Context) {
         if (_messages.value.any { m -> m.id == id }) return
 
         val senderName = peerNameFor(endpointId)
+        val key = peerKeyFor(endpointId).ifEmpty { senderName }
         val message = ChatMessage(
             id = id,
             endpointId = endpointId,
@@ -176,7 +231,7 @@ class NearbyConnectionManager(context: Context) {
             timestamp = System.currentTimeMillis(),
             mine = false,
             status = MessageStatus.RECEIVED,
-            peerName = senderName
+            peerName = key
         )
         _messages.update { list -> list + message }
         saveMessage(message)
@@ -292,29 +347,35 @@ class NearbyConnectionManager(context: Context) {
 
     private val lifecycleCallback = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
+            val decoded: Pair<String, String> = decodeName(info.endpointName)
+            connectingNames[endpointId] = decoded.first
+            connectingKeys[endpointId] = decoded.second
+
             val request = PendingRequest(
                 endpointId = endpointId,
-                name = info.endpointName,
+                name = decoded.first,
                 code = info.authenticationDigits,
-                incoming = info.isIncomingConnection
+                incoming = info.isIncomingConnection,
+                peerKey = decoded.second
             )
             _pending.update { list ->
                 list.filter { it.endpointId != endpointId } + request
             }
-            _status.value = "Connection request from ${info.endpointName}"
+            _status.value = "Connection request from ${decoded.first}"
         }
 
         override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
-            val pendingItem = _pending.value.firstOrNull { it.endpointId == endpointId }
-            val deviceName = pendingItem?.name ?: "device"
+            val deviceName: String = connectingNames.remove(endpointId) ?: "device"
+            val deviceKey: String = connectingKeys.remove(endpointId) ?: deviceName
             _pending.update { list -> list.filter { it.endpointId != endpointId } }
 
             when (result.status.statusCode) {
                 ConnectionsStatusCodes.STATUS_OK -> {
                     _connected.update { list ->
                         list.filter { it.endpointId != endpointId } +
-                            ConnectedDevice(endpointId, deviceName)
+                            ConnectedDevice(endpointId, deviceName, deviceKey)
                     }
+                    savePeerName(deviceKey, deviceName)
                     _status.value = "Connected to $deviceName"
                 }
                 ConnectionsStatusCodes.STATUS_CONNECTION_REJECTED -> {
@@ -337,9 +398,10 @@ class NearbyConnectionManager(context: Context) {
 
     private val discoveryCallback = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
+            val shownName: String = decodeName(info.endpointName).first
             _discovered.update { list ->
                 list.filter { it.endpointId != endpointId } +
-                    DiscoveredDevice(endpointId, info.endpointName)
+                    DiscoveredDevice(endpointId, shownName)
             }
         }
 
@@ -357,7 +419,12 @@ class NearbyConnectionManager(context: Context) {
         val advertisingOptions = AdvertisingOptions.Builder().setStrategy(strategy).build()
         val discoveryOptions = DiscoveryOptions.Builder().setStrategy(strategy).build()
 
-        client.startAdvertising(localName, SERVICE_ID, lifecycleCallback, advertisingOptions)
+        client.startAdvertising(
+            advertisedName(),
+            SERVICE_ID,
+            lifecycleCallback,
+            advertisingOptions
+        )
             .addOnSuccessListener {
                 _status.value = "Visible to nearby phones. Searching..."
             }
@@ -382,13 +449,15 @@ class NearbyConnectionManager(context: Context) {
         _connected.value = emptyList()
         _locations.value = emptyList()
         outgoing.clear()
+        connectingNames.clear()
+        connectingKeys.clear()
         _running.value = false
         _status.value = "Stopped"
     }
 
     fun requestConnection(endpointId: String) {
         _status.value = "Sending connection request..."
-        client.requestConnection(localName, endpointId, lifecycleCallback)
+        client.requestConnection(advertisedName(), endpointId, lifecycleCallback)
             .addOnFailureListener { e ->
                 _status.value = "Request failed: ${e.message}"
             }
@@ -413,7 +482,7 @@ class NearbyConnectionManager(context: Context) {
         val clean = text.trim()
         if (clean.isEmpty() || clean.length > MAX_MESSAGE_LENGTH) return
 
-        val peerName = peerNameFor(endpointId)
+        val peerKey = peerKeyFor(endpointId).ifEmpty { peerNameFor(endpointId) }
 
         val id = UUID.randomUUID().toString()
         val json = JSONObject()
@@ -430,7 +499,7 @@ class NearbyConnectionManager(context: Context) {
             timestamp = System.currentTimeMillis(),
             mine = true,
             status = MessageStatus.PENDING,
-            peerName = peerName
+            peerName = peerKey
         )
         _messages.update { list -> list + message }
         saveMessage(message)
