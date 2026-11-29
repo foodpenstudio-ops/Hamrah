@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -21,7 +22,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +57,9 @@ fun HomeScreen(
     onDisconnect: (String) -> Unit,
     onChat: (String) -> Unit
 ) {
+    var showNameDialog by rememberSaveable { mutableStateOf(false) }
+    var draftName by rememberSaveable { mutableStateOf(deviceName) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -71,7 +80,7 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Card(
             colors = CardDefaults.cardColors(
@@ -100,15 +109,29 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = deviceName,
-                    onValueChange = onDeviceNameChange,
-                    label = { Text("Your device name") },
-                    singleLine = true,
-                    enabled = !running,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (running) "Your name (Stop to rename)" else "Your name",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = deviceName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            draftName = deviceName
+                            showNameDialog = true
+                        },
+                        enabled = !running
+                    ) { Text("Edit") }
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 if (running) {
                     OutlinedButton(
@@ -157,11 +180,11 @@ fun HomeScreen(
                 modifier = Modifier.weight(1f)
             ) { Text("Settings") }
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             item { SectionTitle("Connection requests", pending.size) }
             if (pending.isEmpty()) {
@@ -198,5 +221,34 @@ fun HomeScreen(
                 NearbyCard(device, onConnect)
             }
         }
+    }
+
+    if (showNameDialog) {
+        AlertDialog(
+            onDismissRequest = { showNameDialog = false },
+            title = { Text("Your device name") },
+            text = {
+                OutlinedTextField(
+                    value = draftName,
+                    onValueChange = { value: String ->
+                        if (value.length <= 30) draftName = value
+                    },
+                    singleLine = true,
+                    label = { Text("Name other phones will see") }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val clean = draftName.trim()
+                        if (clean.isNotEmpty()) onDeviceNameChange(clean)
+                        showNameDialog = false
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNameDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 }
