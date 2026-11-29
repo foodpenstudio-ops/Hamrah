@@ -8,12 +8,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Card
@@ -22,12 +25,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,6 +46,7 @@ import com.hamrah.app.network.EmergencyAlert
 import com.hamrah.app.network.PendingRequest
 import com.hamrah.app.network.SharedLocation
 import com.hamrah.app.viewmodel.HamrahViewModel
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -71,20 +78,31 @@ class MainActivity : ComponentActivity() {
             var themeMode by remember {
                 mutableStateOf(ThemePreference.load(this@MainActivity))
             }
+            var showSplash by rememberSaveable { mutableStateOf(true) }
             val useDark: Boolean = when (themeMode) {
                 1 -> false
                 2 -> true
                 else -> isSystemInDarkTheme()
             }
+
+            LaunchedEffect(Unit) {
+                delay(1200L)
+                showSplash = false
+            }
+
             HamrahTheme(darkTheme = useDark) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    NearbyScreen(
-                        themeMode = themeMode,
-                        onThemeChange = { mode: Int ->
-                            ThemePreference.save(this@MainActivity, mode)
-                            themeMode = mode
-                        }
-                    )
+                    if (showSplash) {
+                        SplashScreen()
+                    } else {
+                        NearbyScreen(
+                            themeMode = themeMode,
+                            onThemeChange = { mode: Int ->
+                                ThemePreference.save(this@MainActivity, mode)
+                                themeMode = mode
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -109,6 +127,36 @@ private fun requiredPermissions(): Array<String> {
 
 internal fun formatTime(timestamp: Long): String {
     return SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(Date(timestamp))
+}
+
+@Composable
+fun SplashScreen() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF00796B)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "Hamrah",
+                style = MaterialTheme.typography.displayMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Text(
+                text = "ہمراہ",
+                style = MaterialTheme.typography.headlineMedium,
+                color = Color.White
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = "by Imran",
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White
+            )
+        }
+    }
 }
 
 @Composable
@@ -137,6 +185,18 @@ fun NearbyScreen(
     var showLocation by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
+
+    val sharerNames: List<String> = locations.map { l -> l.senderName }
+    var seenSharers by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val unseenSharers: List<String> = sharerNames.filter { name -> name !in seenSharers }
+
+    LaunchedEffect(showLocation, sharerNames) {
+        seenSharers = if (showLocation) {
+            sharerNames.toSet()
+        } else {
+            seenSharers.intersect(sharerNames.toSet())
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -204,6 +264,36 @@ fun NearbyScreen(
                         text = "Tap to open and acknowledge",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+            }
+        }
+
+        if (!showLocation && unseenSharers.isNotEmpty()) {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .clickable { showLocation = true }
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = if (unseenSharers.size == 1) {
+                            "${unseenSharers[0]} is sharing their location"
+                        } else {
+                            "${unseenSharers.size} phones are sharing their location"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = "Tap to see where",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
             }
@@ -286,7 +376,8 @@ fun NearbyScreen(
                     onReject = { id: String -> vm.reject(id) },
                     onConnect = { id: String -> vm.connect(id) },
                     onDisconnect = { id: String -> vm.disconnect(id) },
-                    onChat = { id: String -> chatWith = id }
+                    onChat = { id: String -> chatWith = id },
+                    locationCount = locations.size
                 )
             }
         }
