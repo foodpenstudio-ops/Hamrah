@@ -32,6 +32,7 @@ class HamrahViewModel(application: Application) : AndroidViewModel(application) 
     val messages = manager.messages
     val alerts = manager.alerts
     val locations = manager.locations
+    val peerNames = manager.peerNames
     val status = manager.status
     val running = manager.running
 
