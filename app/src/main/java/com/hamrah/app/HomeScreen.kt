@@ -55,7 +55,8 @@ fun HomeScreen(
     onReject: (String) -> Unit,
     onConnect: (String) -> Unit,
     onDisconnect: (String) -> Unit,
-    onChat: (String) -> Unit
+    onChat: (String) -> Unit,
+    locationCount: Int = 0
 ) {
     var showNameDialog by rememberSaveable { mutableStateOf(false) }
     var draftName by rememberSaveable { mutableStateOf(deviceName) }
@@ -171,10 +172,17 @@ fun HomeScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FilledTonalButton(
-                onClick = onLocation,
-                modifier = Modifier.weight(1f)
-            ) { Text("Location") }
+            if (locationCount > 0) {
+                Button(
+                    onClick = onLocation,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Location ($locationCount sharing)") }
+            } else {
+                FilledTonalButton(
+                    onClick = onLocation,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Location") }
+            }
             FilledTonalButton(
                 onClick = onSettings,
                 modifier = Modifier.weight(1f)
