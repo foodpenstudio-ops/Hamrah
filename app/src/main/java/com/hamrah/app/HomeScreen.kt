@@ -1,9 +1,12 @@
 package com.hamrah.app
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Notifications
@@ -35,7 +39,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,8 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hamrah.app.network.ConnectedDevice
 import com.hamrah.app.network.DiscoveredDevice
@@ -56,20 +61,15 @@ private fun FilterPill(
     icon: ImageVector?,
     count: Int,
     selected: Boolean,
-    attention: Boolean,
     onClick: () -> Unit
 ) {
     val background = if (selected) {
         MaterialTheme.colorScheme.primary
-    } else if (attention) {
-        MaterialTheme.colorScheme.errorContainer
     } else {
         MaterialTheme.colorScheme.surfaceContainerHighest
     }
     val content = if (selected) {
         MaterialTheme.colorScheme.onPrimary
-    } else if (attention) {
-        MaterialTheme.colorScheme.onErrorContainer
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -122,6 +122,93 @@ private fun GroupLabel(title: String, icon: ImageVector) {
 }
 
 @Composable
+private fun StatusPill(text: String, active: Boolean) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(
+                    if (active) Color(0xFF2E7D32) else MaterialTheme.colorScheme.outline
+                )
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun RequestCard(
+    request: PendingRequest,
+    onAccept: (String) -> Unit,
+    onReject: (String) -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+        ),
+        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(request.name)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = request.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "wants to connect",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = "Code ${request.code}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Make sure the same code shows on both phones.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { onAccept(request.endpointId) },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Accept") }
+                OutlinedButton(
+                    onClick = { onReject(request.endpointId) },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Decline") }
+            }
+        }
+    }
+}
+
+@Composable
 fun HomeScreen(
     deviceName: String,
     onDeviceNameChange: (String) -> Unit,
@@ -147,23 +234,26 @@ fun HomeScreen(
     var draftName by rememberSaveable { mutableStateOf(deviceName) }
     var filter by rememberSaveable { mutableStateOf(0) }
 
-    LaunchedEffect(pending.size) {
-        if (pending.isNotEmpty()) filter = 0
-    }
-
-    val showRequests: Boolean = filter == 0 || filter == 1
-    val showConnected: Boolean = filter == 0 || filter == 2
-    val showNearby: Boolean = filter == 0 || filter == 3
+    val showConnected: Boolean = filter == 0 || filter == 1
+    val showNearby: Boolean = filter == 0 || filter == 2
     val visibleCount: Int =
-        (if (showRequests) pending.size else 0) +
-            (if (showConnected) connected.size else 0) +
+        (if (showConnected) connected.size else 0) +
             (if (showNearby) nearby.size else 0)
-    val total: Int = pending.size + connected.size + nearby.size
+
+    val stateLabel: String = if (!running) {
+        "Not searching"
+    } else if (connected.isNotEmpty()) {
+        "${connected.size} connected"
+    } else {
+        "Searching nearby"
+    }
+    val showDetail: Boolean = status != "Not started" && status != "Stopped"
+    val isError: Boolean = status.startsWith("Could not") ||
+        status.contains("failed", ignoreCase = true)
 
     val emptyText: String = when (filter) {
-        1 -> "No requests right now"
-        2 -> "Not connected to anyone yet"
-        3 -> if (running) "Searching..." else "Tap Start to search"
+        1 -> "Not connected to anyone yet"
+        2 -> if (running) "Searching..." else "Tap Start to search"
         else -> if (running) {
             "Searching... ask a friend to open Hamrah and tap Start"
         } else {
@@ -195,6 +285,16 @@ fun HomeScreen(
             }
         }
 
+        if (pending.isNotEmpty()) {
+            item { GroupLabel("REQUESTS (${pending.size})", Icons.Default.Notifications) }
+            items(
+                items = pending,
+                key = { request: PendingRequest -> "p" + request.endpointId }
+            ) { request: PendingRequest ->
+                RequestCard(request, onAccept, onReject)
+            }
+        }
+
         item {
             Card(
                 colors = CardDefaults.cardColors(
@@ -203,42 +303,21 @@ fun HomeScreen(
                 shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                androidx.compose.foundation.layout.Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = if (running) "${connected.size} connected" else "Not searching",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Text(
-                        text = "Status: $status",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    if (permissionMessage.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = permissionMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
+                Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.foundation.layout.Column(
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = if (running) "Your name (Stop to rename)" else "Your name",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+                        Avatar(deviceName)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = deviceName,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            StatusPill(stateLabel, running)
                         }
                         TextButton(
                             onClick = {
@@ -248,7 +327,36 @@ fun HomeScreen(
                             enabled = !running
                         ) { Text("Edit") }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    if (showDetail) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = if (isError) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isError) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            }
+                        )
+                    }
+                    if (permissionMessage.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = permissionMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    if (running) {
+                        Text(
+                            text = "Stop to rename",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
                     if (running) {
                         OutlinedButton(
                             onClick = onStop,
@@ -314,38 +422,24 @@ fun HomeScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterPill("All", null, total, filter == 0, false) { filter = 0 }
                 FilterPill(
-                    "Requests",
-                    Icons.Default.Notifications,
-                    pending.size,
-                    filter == 1,
-                    pending.isNotEmpty()
-                ) { filter = 1 }
+                    "All",
+                    null,
+                    connected.size + nearby.size,
+                    filter == 0
+                ) { filter = 0 }
                 FilterPill(
                     "Connected",
                     Icons.Default.Person,
                     connected.size,
-                    filter == 2,
-                    false
-                ) { filter = 2 }
+                    filter == 1
+                ) { filter = 1 }
                 FilterPill(
                     "Nearby",
                     Icons.Default.Search,
                     nearby.size,
-                    filter == 3,
-                    false
-                ) { filter = 3 }
-            }
-        }
-
-        if (showRequests && pending.isNotEmpty()) {
-            item { GroupLabel("REQUESTS", Icons.Default.Notifications) }
-            items(
-                items = pending,
-                key = { request: PendingRequest -> "p" + request.endpointId }
-            ) { request: PendingRequest ->
-                PendingCard(request, onAccept, onReject)
+                    filter == 2
+                ) { filter = 2 }
             }
         }
 
