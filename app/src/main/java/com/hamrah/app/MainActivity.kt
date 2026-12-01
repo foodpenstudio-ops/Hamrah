@@ -121,7 +121,15 @@ fun HamrahApp(
     var showLocation by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
+    var showRequests by rememberSaveable { mutableStateOf(false) }
+    var knownRequestCount by remember { mutableStateOf(0) }
     var readTimes by remember { mutableStateOf(ChatReadStore.loadAll(context)) }
+
+    LaunchedEffect(pending.size) {
+        if (pending.size > knownRequestCount) showRequests = true
+        if (pending.isEmpty()) showRequests = false
+        knownRequestCount = pending.size
+    }
 
     val chats: List<ChatSummary> = remember(messages, connected, peerNames, readTimes) {
         buildChatSummaries(messages, connected, peerNames, readTimes)
@@ -335,7 +343,8 @@ fun HamrahApp(
                                 )
                             }
                         },
-                        locationCount = locations.size
+                        locationCount = locations.size,
+                        onRequests = { showRequests = true }
                     )
 
                     1 -> ChatsScreen(
@@ -437,5 +446,14 @@ fun HamrahApp(
                 }
             }
         }
+    }
+
+    if (showRequests && pending.isNotEmpty()) {
+        RequestsDialog(
+            pending = pending,
+            onAccept = { id: String -> vm.accept(id) },
+            onReject = { id: String -> vm.reject(id) },
+            onDismiss = { showRequests = false }
+        )
     }
 }
