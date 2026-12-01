@@ -1,6 +1,5 @@
 package com.hamrah.app
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -27,12 +26,15 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -54,6 +56,44 @@ import androidx.compose.ui.unit.dp
 import com.hamrah.app.network.ConnectedDevice
 import com.hamrah.app.network.DiscoveredDevice
 import com.hamrah.app.network.PendingRequest
+
+private fun friendlyStatus(raw: String): String {
+    return if (raw.contains("MISSING_PERMISSION_ACCESS_COARSE_LOCATION") ||
+        raw.contains("MISSING_PERMISSION_ACCESS_FINE_LOCATION")
+    ) {
+        "Location permission is off. Open Settings > Apps > Hamrah > Permissions " +
+            "and allow Location, then tap Start again."
+    } else if (raw.contains("MISSING_PERMISSION_BLUETOOTH") ||
+        raw.contains("MISSING_PERMISSION_NEARBY")
+    ) {
+        "Nearby devices permission is off. Open Settings > Apps > Hamrah > " +
+            "Permissions and allow it, then tap Start again."
+    } else if (raw.contains("MISSING_PERMISSION")) {
+        "A permission is missing. Open Settings > Apps > Hamrah > Permissions, " +
+            "allow everything, then tap Start again."
+    } else {
+        raw
+    }
+}
+
+@Composable
+private fun MyAvatar(name: String) {
+    val letter: String = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = letter,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimary
+        )
+    }
+}
 
 @Composable
 private fun FilterPill(
@@ -149,66 +189,6 @@ private fun StatusPill(text: String, active: Boolean) {
 }
 
 @Composable
-private fun RequestCard(
-    request: PendingRequest,
-    onAccept: (String) -> Unit,
-    onReject: (String) -> Unit
-) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
-        ),
-        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(request.name)
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = request.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "wants to connect",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text(
-                    text = "Code ${request.code}",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Make sure the same code shows on both phones.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { onAccept(request.endpointId) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Accept") }
-                OutlinedButton(
-                    onClick = { onReject(request.endpointId) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Decline") }
-            }
-        }
-    }
-}
-
-@Composable
 fun HomeScreen(
     deviceName: String,
     onDeviceNameChange: (String) -> Unit,
@@ -228,7 +208,8 @@ fun HomeScreen(
     onConnect: (String) -> Unit,
     onDisconnect: (String) -> Unit,
     onChat: (String) -> Unit,
-    locationCount: Int = 0
+    locationCount: Int = 0,
+    onRequests: () -> Unit = {}
 ) {
     var showNameDialog by rememberSaveable { mutableStateOf(false) }
     var draftName by rememberSaveable { mutableStateOf(deviceName) }
@@ -282,16 +263,26 @@ fun HomeScreen(
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-        }
-
-        if (pending.isNotEmpty()) {
-            item { GroupLabel("REQUESTS (${pending.size})", Icons.Default.Notifications) }
-            items(
-                items = pending,
-                key = { request: PendingRequest -> "p" + request.endpointId }
-            ) { request: PendingRequest ->
-                RequestCard(request, onAccept, onReject)
+                Spacer(modifier = Modifier.weight(1f))
+                IconButton(onClick = onRequests) {
+                    BadgedBox(
+                        badge = {
+                            if (pending.isNotEmpty()) {
+                                Badge { Text(pending.size.toString()) }
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Notifications,
+                            contentDescription = "Requests",
+                            tint = if (pending.isNotEmpty()) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
             }
         }
 
@@ -305,7 +296,7 @@ fun HomeScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(deviceName)
+                        MyAvatar(deviceName)
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -330,7 +321,7 @@ fun HomeScreen(
                     if (showDetail) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = status,
+                            text = friendlyStatus(status),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = if (isError) FontWeight.Bold else FontWeight.Normal,
                             color = if (isError) {
