@@ -23,6 +23,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.hamrah.app.network.NearbyConnectionManager
+import com.hamrah.app.network.PendingRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,6 +35,7 @@ class HamrahApplication : Application() {
         const val CHANNEL_MESSAGES = "hamrah_messages"
         const val CHANNEL_SOS = "hamrah_sos"
         const val CHANNEL_LOCATION = "hamrah_location"
+        const val CHANNEL_REQUESTS = "hamrah_requests"
     }
 
     val connectionManager: NearbyConnectionManager by lazy {
@@ -43,6 +45,7 @@ class HamrahApplication : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val seenAlertIds = mutableSetOf<String>()
     private val seenMessageIds = mutableSetOf<String>()
+    private val notifiedRequestIds = mutableSetOf<String>()
     private var knownSharers: Set<String> = emptySet()
     private val handler = Handler(Looper.getMainLooper())
     private var ringtone: Ringtone? = null
@@ -123,6 +126,28 @@ class HamrahApplication : Application() {
                 knownSharers = names
             }
         }
+
+        appScope.launch {
+            connectionManager.pending.collect { list ->
+                val currentIds: Set<String> = list.map { r -> r.endpointId }.toSet()
+
+                for (id in notifiedRequestIds.toList()) {
+                    if (id !in currentIds) {
+                        NotificationManagerCompat.from(this@HamrahApplication)
+                            .cancel(RequestActionReceiver.notificationId(id))
+                        notifiedRequestIds.remove(id)
+                    }
+                }
+
+                for (request in list) {
+                    if (!appInForeground && request.endpointId !in notifiedRequestIds) {
+                        if (showRequestNotification(request)) {
+                            notifiedRequestIds.add(request.endpointId)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun createChannels() {
@@ -149,34 +174,48 @@ class HamrahApplication : Application() {
                     NotificationManager.IMPORTANCE_DEFAULT
                 )
             )
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_REQUESTS,
+                    "Connection requests",
+                    NotificationManager.IMPORTANCE_HIGH
+                )
+            )
         }
+    }
+
+    private fun notificationsAllowed(): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        return true
+    }
+
+    private fun openAppIntent(): PendingIntent {
+        val openApp = Intent(this, MainActivity::class.java)
+        openApp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return PendingIntent.getActivity(
+            this,
+            0,
+            openApp,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
     }
 
     private fun showNotification(channel: String, id: Int, title: String, text: String) {
         try {
-            if (Build.VERSION.SDK_INT >= 33 &&
-                ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                return
-            }
-
-            val openApp = Intent(this, MainActivity::class.java)
-            openApp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            val pendingIntent = PendingIntent.getActivity(
-                this,
-                0,
-                openApp,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
+            if (!notificationsAllowed()) return
 
             val notification = NotificationCompat.Builder(this, channel)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(title)
                 .setContentText(text)
-                .setContentIntent(pendingIntent)
+                .setContentIntent(openAppIntent())
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .build()
@@ -184,6 +223,61 @@ class HamrahApplication : Application() {
             NotificationManagerCompat.from(this).notify(id, notification)
         } catch (e: SecurityException) {
             // Notifications are a bonus; the app keeps working without them.
+        }
+    }
+
+    private fun requestAction(
+        action: String,
+        endpointId: String,
+        requestCode: Int
+    ): PendingIntent {
+        val intent = Intent(this, RequestActionReceiver::class.java)
+        intent.action = action
+        intent.putExtra(RequestActionReceiver.EXTRA_ENDPOINT_ID, endpointId)
+        return PendingIntent.getBroadcast(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
+
+    private fun showRequestNotification(request: PendingRequest): Boolean {
+        try {
+            if (!notificationsAllowed()) return false
+
+            val title: String = if (request.incoming) {
+                "${request.name} wants to connect"
+            } else {
+                "Confirm connection with ${request.name}"
+            }
+            val acceptIntent = requestAction(
+                RequestActionReceiver.ACTION_ACCEPT,
+                request.endpointId,
+                (request.endpointId + "accept").hashCode()
+            )
+            val declineIntent = requestAction(
+                RequestActionReceiver.ACTION_DECLINE,
+                request.endpointId,
+                (request.endpointId + "decline").hashCode()
+            )
+
+            val notification = NotificationCompat.Builder(this, CHANNEL_REQUESTS)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText("Code ${request.code}. Make sure the same code shows on both phones.")
+                .setContentIntent(openAppIntent())
+                .setAutoCancel(false)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .addAction(0, "Accept", acceptIntent)
+                .addAction(0, "Decline", declineIntent)
+                .build()
+
+            NotificationManagerCompat.from(this)
+                .notify(RequestActionReceiver.notificationId(request.endpointId), notification)
+            return true
+        } catch (e: SecurityException) {
+            return false
         }
     }
 
